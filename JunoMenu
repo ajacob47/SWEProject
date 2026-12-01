@@ -1,0 +1,970 @@
+from tkinter import Canvas
+import tkinter as tk
+from tkinter import messagebox
+from PIL import Image, ImageTk
+cream="#fff0c7"
+red="#a60f0f"
+darkRed="#660101"
+black="#000000"
+white="#ffffff"
+mushroom="#d9cfb5"
+
+cart_items=[]
+
+size_prices={"Small": 15.99,"Medium": 16.50,"Large": 16.99, "Extra Large": 17.99}
+drinkPrices={"Fruit Soda":3.99,"Cola":3.99,"Water": 1.99,"Mr.Spice":3.99,"Cola-Zero Sugar":3.99, "Lemon Twist":3.99}
+
+sidePrices={"Wings":9.99,"Garlic Knots":8.50,"Garden Salad":10.99,"Stuffed Peppers":11.99,"Pepperoni Cheese-Sticks":9.99, "Cheese-Sticks":9.50}
+
+dessertPrices={"Chocolate Cake":5.99,"Cinna-Bits":8.99,"Brookie Bites":9.99,"Chocolate Chip Cookies":9.99,"Brownie":9.99,"Snickerdoodle Cookie":9.50}
+
+
+root =tk.Tk()
+root.title("Mom and Pop Pizza Shop")
+root.geometry("1080x720")
+root.config(bg=cream)
+def draw_text(x, y, text, size=11, color=black,
+              bold=False, anchor="center", tags=None):
+    canvas.create_text(
+        x, y,
+        text=text,
+        font=("Arial", size, "bold" if bold else "normal"),
+        fill=color,
+        anchor=anchor,
+        tags=tags
+    )
+
+def load_icon(filename, size=(65, 65)):
+    img=Image.open(filename).convert("RGBA")
+    img=img.resize(size,Image.LANCZOS)
+    return ImageTk.PhotoImage(img)
+
+def showPage(page):
+    page.tkraise()
+    
+def makePage(title, icon):
+    page = tk.Frame(root, bg=cream)
+    page.place(x=0, y=0, relwidth=1, relheight=1)
+    # Header frame
+    header = tk.Frame(page, bg=cream)
+    header.place(x=0, y=0, relwidth=1, height=100)
+
+
+    tk.Label(
+        header,
+        image=icon,
+        bg=cream
+    ).place(x=700, y=0)
+
+    # Page title
+    tk.Label(
+        header,
+        text=title,
+        font=("Arial", 28, "bold"),
+        bg=cream,
+        fg=black
+    ).place(x=480,y=25)
+
+    # Back button
+    tk.Button(
+        page,
+        text="<- Back",
+        bg=darkRed,
+        fg=white,
+        command=lambda: showPage(homePage)
+    ).place(x=20, y=20)
+    if title == "Pizza":
+        banner=tk.Frame(page,bg=red, height=60)
+        banner.place(x=0,y=100,relwidth=1)
+
+        tk.Label(banner,text="Thirsty?",font=("Arial",30),bg=red,fg=white).place( relx=0.48,y=5)
+
+        tk.Button(
+            banner,
+            text="Beverages",
+            bg=darkRed,
+            fg=white,
+            command=lambda: showPage(DrinkPage)
+        ).place(relx=0.84, y=12)
+
+
+    if title =="Beverages":
+        banner=tk.Frame(page,bg=red, height=60)
+        banner.place(x=0,y=100,relwidth=1)
+        tk.Label(banner,text="Still Hungry?",font=("Arial",30),bg=red,fg=white).place( relx=0.48,y=5)
+
+        tk.Button(
+            banner,
+            text="Sides",
+            bg=darkRed,
+            fg=white,
+            command=lambda: showPage(SidePage)
+        ).place(relx=0.84, y=12)
+
+        tk.Button(
+            banner,
+            text="Pizza",
+            bg=darkRed,
+            fg=white,
+            command=lambda: showPage(PizzaPage)
+        ).place(relx=0.90, y=12)
+
+
+    if title =="Sides":
+        banner = tk.Frame(page, bg=red, height=60)
+        banner.place(x=0, y=100, relwidth=1)
+        tk.Label(page,text ="$9.99(10-count)",font=("Arial",15),bg=cream,fg=black,).place(x=200,y=325)
+        tk.Label(page,text ="$8.50(8-count)",font=("Arial",15),bg=cream,fg=black,).place(x=475,y=325)
+        tk.Label(page,text ="$10.99",font=("Arial",15),bg=cream,fg=black,).place(x=750,y=325)
+        tk.Label(page,text ="$11.99(4-count)",font=("Arial",15),bg=cream,fg=black,).place(x=200,y=525)
+        tk.Label(page,text ="$9.99(14-count)",font=("Arial",15),bg=cream,fg=black,).place(x=465,y=525)
+        tk.Label(page,text ="$8.50(14-count)",font=("Arial",15),bg=cream,fg=black,).place(x=750,y=525)
+
+    if title == "Desserts":
+        banner = tk.Frame(page, bg=red, height=60)
+        banner.place(x=0, y=100, relwidth=1)
+        tk.Label(page, text="$5.99 (1 slice)", font=("Arial", 15), bg=cream, fg=black, ).place(x=200, y=325)
+        tk.Label(page, text="$8.99 (10 pieces)", font=("Arial", 15), bg=cream, fg=black, ).place(x=445, y=325)
+        tk.Label(page, text="$9.99 (10 pieces)", font=("Arial", 15), bg=cream, fg=black, ).place(x=710, y=325)
+        tk.Label(page, text="$9.99 (1 dozen)", font=("Arial", 15), bg=cream, fg=black, ).place(x=200, y=525)
+        tk.Label(page, text="$9.99 (9 pices)", font=("Arial", 15), bg=cream, fg=black, ).place(x=445, y=525)
+        tk.Label(page, text="$9.50 (1 dozen)", font=("Arial", 15), bg=cream, fg=black, ).place(x=710, y=525)
+    if title=="Cart":
+        tk.Label(
+            page,
+            bg=red,
+            height=5
+        ).place(x=0, y=100, relwidth=1)
+
+        tk.Button(
+            page,
+            bg=darkRed,
+            fg=white,
+            text="Check Out",
+            command=lambda:open_checkout()
+        ).place(x=800,y=625)
+
+    return page
+
+def update_cart_total():
+
+    total = sum(item["price"] for item in cart_items)
+
+    canvas.itemconfig(
+        "CartTotal",
+        text=f"${total:.2f}"
+    )
+
+
+pizza_header = load_icon("PizzaIcon.png", (100,100))
+dessert_header = load_icon("DessertIcon.png", (100,100))
+side_header = load_icon("SideIcon.png", (100,100))
+drink_header = load_icon("BevIcon.png", (100,100))
+cart_header = load_icon("CartIcon2.png", (75,75))
+
+homePage=tk.Frame(root,bg=cream)
+homePage.place(x=0,y=0, relwidth=1,relheight=1)
+
+
+DessertPage=makePage("Desserts",dessert_header)
+PizzaPage=makePage("Pizza",pizza_header)
+SidePage=makePage("Sides",side_header)
+DrinkPage=makePage("Beverages",drink_header)
+CartPage= makePage("Cart", cart_header)
+CheckoutPage=makePage("Checkout",cart_header)
+
+
+
+# ---------------- CART PAGE DISPLAY ---------------
+cart_items_frame = tk.Frame(CartPage, bg=cream)
+cart_items_frame.place(x=30, y=110, width=1000, height=450)
+
+cart_total_label = tk.Label(
+    CartPage,text="Total: $0.00",font=("Arial", 20, "bold"),bg=cream,fg=red)
+cart_total_label.place(x=750, y=580)
+
+tk.Button(
+    CartPage,text="Continue Shopping", bg=darkRed,fg=white,command=lambda: showPage(homePage)
+).place(x=30, y=580)
+
+
+def refresh_cart_page():
+
+    # Clear old cart display
+    for widget in cart_items_frame.winfo_children():
+        widget.destroy()
+
+    TOTAL = 0.00
+
+    # Display every pizza
+    for item in cart_items:
+        TOTAL += item["price"]
+
+        pizza_frame = tk.Frame(
+            cart_items_frame,bg=mushroom,bd=2, relief="groove",highlightcolor= mushroom
+        )
+
+        pizza_frame.pack(fill="x", pady=5)
+
+        # Pizza name and price
+        tk.Label(
+            pizza_frame,
+            text=f"{item['name']} - ${item['price']:.2f}",
+            font=("Arial", 15, "bold"),
+            bg=mushroom,
+            fg=red,
+            highlightcolor=mushroom
+        ).pack(anchor="w", padx=10, pady=5)
+
+        if item["type"] == "drink":
+            details = "Size: 2-Liter"
+        if item["type"]=="side":
+            details= ""
+        if item["type"]=="dessert":
+            details=""
+        if item["type"]=="pizza":
+        # Pizza information
+            details = (
+                f"Size: {item['size']}     "
+                f"Sauce: {item['sauce']}     "
+                f"Crust: {item['crust']}\n"
+                f"Toppings: {', '.join(item['toppings'])}"
+            )
+
+        tk.Label(
+            pizza_frame,
+            text=details,
+            font=("Arial", 11),
+            bg=mushroom,
+            highlightcolor= mushroom,
+            justify="left",
+            wraplength=850
+        ).pack(anchor="w", padx=10, pady=5)
+
+    # Update total price
+    cart_total_label.config(
+        text=f"Total: ${TOTAL:.2f}" )
+
+    cart_count = canvas.create_text(
+        850, 80,
+        text=str(len(cart_items)),
+        font=("Arial", 12, "bold"),
+        fill=black,
+        tags="CartItemCount"
+    )
+    count=len(cart_items)
+    canvas.itemconfig("CartItemCount", text=f"{count}")
+    subtotal= TOTAL
+    taxes= subtotal*0.0674
+    fintot=subtotal + taxes
+    return subtotal, taxes, fintot
+
+canvas=tk.Canvas(homePage, width=1080,height=720,bg= cream,highlightthickness=0)
+canvas.pack()
+
+
+#banner start
+canvas.create_rectangle(1080,200, 0, 100, fill=red, outline=red)
+draw_text(600,150,"Hungry? Get Started With A Pizza ",size=26,color="white" )
+
+orderNow= tk.Button(homePage,text="Order Now",bg=darkRed,fg=white)
+orderNow.place(x=1000,y=150)
+## maybe try to make biger
+
+
+#sidebar
+canvas.create_rectangle(0,0,120,720,fill=mushroom,outline=mushroom)
+
+pizza_img=load_icon("PizzaIcon.png", (250,250))
+dessert_img=load_icon("DessertIcon.png",(150,150))
+profile_img=load_icon("Eprofile.png",(100,100))
+side_img=load_icon("SideIcon.png",(175,175))
+bev_img=load_icon("BevIcon.png",(175,175))
+cart_img= load_icon("CartIcon2.png",(70,70))
+
+canvas.create_image(300, 400, image=pizza_img, tags="pizzaButton")
+draw_text(280,500,text="Pizza",size=20,color=black,bold=False,anchor="center", tags="pizza")
+
+canvas.create_image(500,400,image=bev_img,tags="DrinkButton" )
+draw_text(500,500,text="Beverages",size=20,color=black,bold=False,anchor="center", tags="bevs")
+
+canvas.create_image(700, 400, image=side_img, tags="SidesButton")
+draw_text(700,500,text="Sides",size=20,color=black,bold=False,anchor="center", tags="Side")
+
+canvas.create_image(900, 400, image=dessert_img, tags="Dessertsbutton")
+draw_text(900,500,text="Desserts",size=20,color=black,bold=False,anchor="center", tags="desserts")
+
+canvas.create_image(60, 390, image=profile_img, tags="EmpButton")
+
+canvas.create_image(850,40, image=cart_img, tags="CartButton")
+cart_total_text = canvas.create_text(
+    975, 50,
+    text="$0.00",
+    font=("Arial", 37, "bold"),
+    fill=black,
+    tags="CartTotal"
+)
+def makeClickable(tag, page):
+    canvas.tag_bind(tag,"<Button-1>", lambda  e: showPage(page))
+    canvas.tag_bind(tag,"<Enter>", lambda e:canvas.config(cursor="hand2"))
+    canvas.tag_bind(tag, "<Leave>", lambda e: canvas.config(cursor=""))
+
+makeClickable("pizzaButton",PizzaPage)
+makeClickable("DrinkButton", DrinkPage)
+makeClickable("SidesButton",SidePage )
+makeClickable("Dessertsbutton", DessertPage)
+makeClickable("CartButton",CartPage)
+
+pizza_choices = [
+    "Pepperoni Pizza",
+    "Meat Lover Pizza",
+    "Veggie Pizza",
+    "Cheese Pizza",
+    "House Special Pizza",
+    "Create Your Own"
+]
+drink_choices=[
+    "Fruit Soda",
+    "Cola",
+    "Water",
+    "Mr.Spice",
+    "Cola-Zero Sugar",
+    "Lemon Twist"
+]
+
+side_choices=[
+    "Wings",
+    "Garlic Knots",
+    "Garden Salad",
+    "Stuffed Peppers",
+    "Pepperoni Cheese-Sticks",
+    "Cheese-Sticks"
+]
+
+dessert_choices=[
+    "Chocolate Cake",
+    "Cinna-Bits",
+    "Brookie Bites",
+    "Chocolate Chip Cookies",
+    "Brownie",
+    "Snickerdoodle Cookie"
+]
+
+button_positions = [
+    (150, 270), (410, 270), (670, 270),
+    (150, 470), (410, 470), (670, 470)
+]
+
+for pizza, position in zip(pizza_choices, button_positions):
+    tk.Button(
+        PizzaPage,
+        text=pizza,
+        font=("Arial", 16),
+        bg=darkRed,
+        fg=white,
+        width=19,
+        command=lambda name=pizza: open_pizza_builder(name)
+    ).place(x=position[0], y=position[1])
+
+for  (drink, price), position in zip(drinkPrices.items(), button_positions):
+    tk.Button(
+        DrinkPage,
+        text= drink,
+        font=("Arial", 16),
+        bg=darkRed,
+        fg=white,
+        width=19,
+        command=lambda name=drink: add_bev_to_cart(name)
+    ).place(x=position[0],y=position[1])
+    tk.Label(
+        DrinkPage,
+        text=f"${price:.2f}(2-Liter)",
+        bg=cream,
+        font=("Arial", 12)
+    ).place(x=position[0]+70, y=position[1] + 45)
+
+for  (side,price), position in zip(sidePrices.items(), button_positions):
+    tk.Button(
+        SidePage,
+        text= side,
+        font=("Arial", 16),
+        bg=darkRed,
+        fg=white,
+        width=19,
+        command=lambda name=side: add_side_to_cart(name)
+    ).place(x=position[0],y=position[1])
+
+for  (dessert,price), position in zip(dessertPrices.items(), button_positions):
+    tk.Button(
+        DessertPage,
+        text= dessert,
+        font=("Arial", 16),
+        bg=darkRed,
+        fg=white,
+        width=19,
+        command=lambda name=dessert: add_dessert_to_cart(name)
+    ).place(x=position[0],y=position[1])
+
+orderNow.config(command=lambda: showPage(PizzaPage))
+
+
+for y in  [18,27,36]:
+    canvas.create_line(11,y,35,y,fill="black",width=2)
+canvas.create_rectangle(8, 12, 38, 42, fill="", outline="", tags="hamburger")
+
+menu_options=["Profile","Menu", "App setting"]
+startY=65
+for i, option in enumerate(menu_options):
+    y_pos = startY + (i * 40)
+    canvas.create_text(
+        15, y_pos, text=option, anchor="w",
+        font=("Arial", 12, "bold"), fill="black",
+        state="hidden", tags=("menu_item", f"item_{option}")
+    )
+    canvas.tag_bind(f"item_{option}", "<Button-1>", lambda e, opt=option: print(f"Clicked:{opt}"))
+
+    canvas.tag_bind(f"item_{option}", "<Button-1>", lambda e, opt=option: print(f"Clicked: {opt}"))
+
+menu_open = False
+
+
+def toggle_menu(event):
+    global menu_open
+    menu_open = not menu_open
+    new_state = "normal" if menu_open else "hidden"
+    canvas.itemconfigure("menu_item", state=new_state)
+
+
+canvas.tag_bind("hamburger", "<Button-1>", toggle_menu)
+canvas.tag_bind("hamburger", "<Enter>", lambda e: canvas.config(cursor="hand2"))
+canvas.tag_bind("hamburger", "<Leave>", lambda e: canvas.config(cursor=""))
+
+
+# ---------------- PIZZA CUSTOMIZATION PAGE ----------------
+
+PizzaOrderPage = tk.Frame(root, bg=cream)
+PizzaOrderPage.place(x=0, y=0, relwidth=1, relheight=1)
+
+
+
+# Main options background
+tk.Frame(
+    PizzaOrderPage,
+    bg=mushroom,
+).place(x=0, y=130, relwidth=1, height=590)
+
+# Pizza name at the top
+pizza_title = tk.Label(
+    PizzaOrderPage,
+    text="Pepperoni Pizza",
+    font=("Arial", 28),
+    bg=cream,
+    fg=black,
+
+)
+pizza_title.place(x=390, y=15)
+
+# Back button
+tk.Button(
+    PizzaOrderPage,
+    text="<- Back",
+    bg=darkRed,
+    fg=white,
+    command=lambda: showPage(PizzaPage)
+).place(x=15, y=20)
+
+# Red divider
+tk.Frame(
+    PizzaOrderPage,
+    bg=red,
+    height=5
+).place(x=0, y=70, relwidth=1)
+
+
+
+# Order information
+tk.Label(
+    PizzaOrderPage,
+    text="Choose your pizza options below!",
+    bg=cream,
+    font=("Arial", 12)
+).place(x=20, y=85)
+
+
+# -------- SIZE --------
+
+tk.Label(
+    PizzaOrderPage,
+    text="Size:",
+    bg=mushroom,
+    fg=black,
+    font=("Arial", 12, "bold")
+).place(x=20, y=155)
+
+size_var = tk.StringVar(value="Medium")
+
+sizes = [
+    ("Small - $15.99", "Small"),
+    ("Medium - $16.50", "Medium"),
+    ("Large - $16.99", "Large"),
+    ("Extra Large - $17.99", "Extra Large")
+]
+
+for i, (label, value) in enumerate(sizes):
+    tk.Radiobutton(
+        PizzaOrderPage,
+        text=label,
+        variable=size_var,
+        value=value,
+        bg=mushroom,
+        font=("Arial", 10)
+    ).place(x=20 + (i % 2) * 180, y=185 + (i // 2) * 35)
+
+
+# -------- SAUCE --------
+
+tk.Label(
+    PizzaOrderPage,
+    text="Sauce:",
+    bg=mushroom,
+    font=("Arial", 12, "bold")
+).place(x=400, y=155)
+
+sauce_var = tk.StringVar(value="Marinara")
+
+sauces = ["Marinara", "Alfredo"]
+
+for i, sauce in enumerate(sauces):
+    tk.Radiobutton(
+        PizzaOrderPage,
+        text=sauce,
+        variable=sauce_var,
+        value=sauce,
+        bg=mushroom,
+        font=("Arial", 10)
+    ).place(x=400 + i * 120, y=185)
+
+
+# -------- CRUST --------
+
+tk.Label(
+    PizzaOrderPage,
+    text="Crust:",
+    bg=mushroom,
+    font=("Arial", 12, "bold")
+).place(x=700, y=155)
+
+crust_var = tk.StringVar(value="Regular")
+
+crusts = ["Regular", "Thin", "Pan"]
+
+for i, crust in enumerate(crusts):
+    tk.Radiobutton(
+        PizzaOrderPage,
+        text=crust,
+        variable=crust_var,
+        value=crust,
+        bg=mushroom,
+        font=("Arial", 10)
+    ).place(x=700, y=185 + i * 30)
+
+# -------- TOPPINGS --------
+
+tk.Label(
+    PizzaOrderPage,
+    text="Toppings:",
+    bg=red,
+    fg=white,
+    font=("Arial", 12, "bold"),
+    anchor="w",
+    padx=15
+).place(x=0, y=285, relwidth=1, height=30)
+
+topping_names = [
+    "Cheese",
+    "Pineapple",
+    "Olives",
+    "Pepperoni",
+    "Italian Sausage",
+    "Beef",
+    "Onion",
+    "Jalapeno",
+    "Mushroom",
+    "Premium Chicken",
+    "Bacon"
+]
+
+topping_vars = {}
+topping_buttons = {}
+
+for i, topping in enumerate(topping_names):
+
+    topping_vars[topping] = tk.BooleanVar(value=False)
+
+    button = tk.Checkbutton(
+        PizzaOrderPage,
+        text=topping,
+        variable=topping_vars[topping],
+        bg=mushroom,
+        font=("Arial", 10),
+        disabledforeground=black
+    )
+
+    button.place(
+        x=15 + (i % 6) * 165,
+        y=325 + (i // 6) * 35
+    )
+
+    topping_buttons[topping] = button
+
+
+# -------- ADD TO CART --------
+
+def add_pizza_to_cart():
+
+    selected_toppings = [
+        topping for topping, variable in topping_vars.items()
+        if variable.get()
+    ]
+    selected_size = size_var.get()
+    pizza_price = size_prices[selected_size]
+
+    pizza = {
+        "type": "pizza",
+        "name": pizza_title.cget("text"),
+        "price": pizza_price,
+        "size": selected_size,
+        "sauce": sauce_var.get(),
+        "crust": crust_var.get(),
+        "toppings": selected_toppings
+    }
+
+    cart_confir=messagebox.askokcancel("","Add To Cart?")
+    if cart_confir:
+        cart_items.append(pizza)
+        update_cart_total()
+        refresh_cart_page()
+        showPage(homePage)
+    else:
+        messagebox.CANCEL
+
+tk.Button(
+    PizzaOrderPage,
+    text="Add to Cart",
+    font=("Arial", 16, "bold"),
+    bg=red,
+    fg=white,
+    width=18,
+    height=2,
+    command=add_pizza_to_cart
+).place(x=730, y=530)
+
+
+# -------- OPEN THE CUSTOMIZATION PAGE --------
+
+def open_pizza_builder(pizza_name):
+
+    pizza_title.config(text=pizza_name)
+
+    # Reset all toppings
+    for topping in topping_names:
+        topping_vars[topping].set(False)
+        topping_buttons[topping].config(state="normal")
+
+    # Set preset toppings
+    preset_toppings = []
+
+    if pizza_name == "Pepperoni Pizza":
+        preset_toppings = ["Pepperoni"]
+
+    elif pizza_name == "Meat Lover Pizza":
+        preset_toppings = [
+            "Pepperoni",
+            "Italian Sausage",
+            "Beef",
+            "Bacon"
+        ]
+
+    elif pizza_name == "Veggie Pizza":
+        preset_toppings = [
+            "Olives",
+            "Onion",
+            "Mushroom",
+            "Jalapeno"
+        ]
+
+    elif pizza_name == "Cheese Pizza":
+        preset_toppings = ["Cheese"]
+
+    elif pizza_name=="House Special Pizza":
+        preset_toppings=[
+            "Pepperoni",
+            "Italian Sausage",
+            "Premium Chicken",
+            "Onion",
+            "Jalapeno",
+            "Mushroom"
+        ]
+
+    # Lock preset toppings
+    for topping in preset_toppings:
+        topping_vars[topping].set(True)
+        topping_buttons[topping].config(state="disabled")
+    showPage(PizzaOrderPage)
+
+
+def add_bev_to_cart(drink_name):
+    drink={"type":"drink",
+           "name":drink_name,
+           "price":drinkPrices[drink_name]}
+
+    cart_confir = messagebox.askokcancel("", "Add To Cart?")
+    if cart_confir:
+        cart_items.append(drink)
+        update_cart_total()
+        refresh_cart_page()
+        showPage(homePage)
+    else:
+        messagebox.CANCEL
+
+def add_side_to_cart(side_name):
+    side={"type":"side",
+           "name":side_name,
+           "price":sidePrices[side_name]}
+
+    cart_confir = messagebox.askokcancel("", "Add To Cart?")
+    if cart_confir:
+        cart_items.append(side)
+        update_cart_total()
+        refresh_cart_page()
+        showPage(homePage)
+    else:
+        messagebox.CANCEL
+
+def add_dessert_to_cart(dessert_name):
+    dessert={"type":"dessert",
+           "name":dessert_name,
+           "price":dessertPrices[dessert_name]}
+
+    cart_confir = messagebox.askokcancel("", "Add To Cart?")
+    if cart_confir:
+        cart_items.append(dessert)
+        update_cart_total()
+        refresh_cart_page()
+        showPage(homePage)
+    else:
+        messagebox.CANCEL
+
+def build_checkout_page():
+    global  payment_var
+    global items_label, subtotal_label, tax_label,total_label
+    # Payment method heading
+    tk.Label(
+        CheckoutPage,
+        text="Payment Method",
+        font=("Arial", 32),
+        bg=cream,
+        fg=black
+    ).place(x=50, y=165)
+
+    # Payment panel
+    payment_panel = tk.Frame(
+        CheckoutPage,
+        bg=mushroom,
+        width=640,
+        height=350
+    )
+    payment_panel.place(x=0, y=270)
+
+    # Selected payment method
+    payment_var=tk.StringVar(value="Cash")
+
+    # Notification shown when Cash is selected
+    cash_notification = tk.Label(
+        payment_panel,
+        text="Notification sent!",
+        font=("Arial", 16, "bold"),
+        bg=mushroom,
+        fg=red
+    )
+
+    def update_payment():
+        if payment_var.get() == "Cash":
+            cash_notification.place(x=35, y=90)
+            card_number_label.place_forget()
+            card_number_entry.place_forget()
+            security_label.place_forget()
+            security_entry.place_forget()
+            exp_label.place_forget()
+            exp_entry.place_forget()
+        else:
+            cash_notification.place_forget()
+            card_number_label.place(x=35, y=105)
+            card_number_entry.place(x=35, y=135)
+            security_label.place(x=35, y=195)
+            security_entry.place(x=35, y=225)
+            exp_label.place(x=295, y=195)
+            exp_entry.place(x=295, y=225)
+
+    # Cash and Card options
+    tk.Radiobutton(
+        payment_panel,
+        text="Cash",
+        variable=payment_var,
+        value="Cash",
+        command=update_payment,
+        font=("Arial", 18),
+        bg=mushroom
+    ).place(x=55, y=25)
+
+    tk.Radiobutton(
+        payment_panel,
+        text="Card",
+        variable=payment_var,
+        value="Card",
+        command=update_payment,
+        font=("Arial", 18),
+        bg=mushroom
+    ).place(x=240, y=25)
+
+    # Card information fields
+    card_number_label = tk.Label(
+        payment_panel, text="Card Number:",
+        font=("Arial", 14), bg=mushroom
+    )
+
+    card_number_entry = tk.Entry(
+        payment_panel, font=("Arial", 14), width=27
+    )
+
+    security_label = tk.Label(
+        payment_panel, text="Security Number:",
+        font=("Arial", 14), bg=mushroom
+    )
+
+    security_entry = tk.Entry(
+        payment_panel, font=("Arial", 14), width=12
+    )
+
+    exp_label = tk.Label(
+        payment_panel, text="Exp. Date",
+        font=("Arial", 14), bg=mushroom
+    )
+
+    exp_entry = tk.Entry(
+        payment_panel, font=("Arial", 14), width=10
+    )
+
+    update_payment()
+
+    # Order summary panel
+    summary_panel = tk.Frame(
+        CheckoutPage,
+        bg=mushroom,
+        width=430,
+        height=320
+    )
+    summary_panel.place(x=690, y=170)
+
+    # Calculate order totals
+
+    tk.Label(
+        summary_panel,
+        text="Order Summary",
+        font=("Arial", 16, "bold"),
+        bg=mushroom
+    ).place(x=45, y=30)
+
+    items_label = tk.Label(
+        summary_panel,
+        text=f"# Items: {len(cart_items)}",
+        font=("Arial", 14),
+        bg=mushroom
+    )
+    items_label.place(x=220, y=30)
+
+    tk.Label(
+        summary_panel,
+        text="Subtotal:",
+        font=("Arial", 14),
+        bg=mushroom
+    ).place(x=45, y=85)
+
+    subtotal_label = tk.Label(
+        summary_panel,
+        text=f"$0.00",
+        font=("Arial", 14),
+        bg=mushroom
+    )
+    subtotal_label.place(x=270, y=85)
+
+    tk.Label(
+        summary_panel,
+        text="Taxes:",
+        font=("Arial", 14),
+        bg=mushroom
+    ).place(x=45, y=135)
+
+    tax_label = tk.Label(
+        summary_panel,
+        text="$0.00",
+        font=("Arial", 14),
+        bg=mushroom
+    )
+    tax_label.place(x=270, y=135)
+
+    tk.Label(
+        summary_panel,
+        text="TOTAL:",
+        font=("Arial", 17, "bold"),
+        bg=mushroom
+    ).place(x=45, y=195)
+
+    total_label = tk.Label(
+        summary_panel,
+        text="$0.00",
+        font=("Arial", 17, "bold"),
+        bg=mushroom
+    )
+    total_label.place(x=270, y=195)
+
+    # Checkout button
+    tk.Button(
+        CheckoutPage,
+        text="Check Out",
+        font=("Arial", 22),
+        bg=red,
+        fg="white",
+        activebackground=red,
+        command=complete_order
+    ).place(x=765, y=520, width=305, height=75)
+
+
+def open_checkout():
+    subtotal = sum(item["price"] for item in cart_items)
+    taxes = subtotal * 0.0674
+    fintot = subtotal + taxes
+
+    items_label.config(text=f"# Items: {len(cart_items)}")
+    subtotal_label.config(text=f"${subtotal:.2f}")
+    tax_label.config(text=f"${taxes:.2f}")
+    total_label.config(text=f"${fintot:.2f}")
+
+    showPage(CheckoutPage)
+
+def complete_order():
+    if payment_var.get() == "Cash":
+        messagebox.showinfo(
+            "Order Placed",
+            "Your order has been placed!\nA notification has been sent."
+        )
+    else:
+        messagebox.showinfo(
+            "Order Placed",
+            "Your order has been placed!"
+        )
+build_checkout_page()
+
+showPage(homePage)
+root.mainloop()
+
