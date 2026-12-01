@@ -1,0 +1,91 @@
+menu.py
+
+import threading
+from pathlib import Path
+
+from dish import Dish
+
+
+def _read_lines(path):
+    path = Path(path)
+    if not path.exists():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+
+
+def _write_lines(path, lines):
+    with open(path, "w", encoding="utf-8") as f:
+        for line in lines:
+            f.write(line + "\n")
+
+
+class Menu:
+    FILE = Path("menu.db")
+
+    def __init__(self, menu_id=1, name="Pizzas", file=None, starting_dishes=None):
+        self._file = Path(file) if file else self.FILE
+        self.lock = threading.RLock()
+        self._id = menu_id
+        self._name = name
+        self._dish_list = []
+        if self._file.exists():
+            self.update()
+        else:
+            if starting_dishes is None:
+                names = ["Pepperoni Pizza", "Meat Lover Pizza", "Veggie Pizza", "Cheese Pizza", "House Special Pizza", "Create Your Own"]
+                starting_dishes = [Dish(i + 1, n, 15.99, Dish.standard_pizza_options()) for i, n in enumerate(names)]
+            self._dish_list.extend(starting_dishes)
+            self.save()
+
+
+
+    def update(self):
+        with self.lock:
+            loaded = []
+            for line in _read_lines(self._file):
+                dish = Dish.from_record(line.split("\t"))
+                if dish is not None:
+                    loaded.append(dish)
+            self._dish_list = loaded
+
+    def add(self, dish):
+        with self.lock:
+            if dish.get_id() == 0:
+                dish.set_id(self._next_dish_id())
+            self._dish_list.append(dish)
+            self.save()
+
+
+    def get_id(self):
+        return self._id
+
+    def get_name(self):
+        return self._name
+
+    def get_dish_list(self):
+        with self.lock:
+            return list(self._dish_list)
+
+
+    def find_dish(self, dish_id):
+        with self.lock:
+            for d in self._dish_list:
+                if d.get_id() == dish_id:
+                    return d
+        return None
+
+    def remove_dish(self, dish_id):
+        with self.lock:
+            before = len(self._dish_list)
+            self._dish_list = [d for d in self._dish_list if d.get_id() != dish_id]
+            removed = len(self._dish_list) < before
+            if removed:
+                self.save()
+            return removed
+
+    def save(self):
+        with self.lock:
+            _write_lines(self._file, [d.to_record() for d in self._dish_list])
+
+    def _next_dish_id(self):
+        return max([d.get_id() for d in self._dish_list], default=0) + 1
