@@ -1,0 +1,80 @@
+employee_db.py
+
+
+import base64
+import hashlib
+import hmac
+import os
+import re
+import threading
+from datetime import datetime
+from pathlib import Path
+
+
+FILE = Path("employees.db")
+REQUIRED = ["username", "password", "first", "last", "phone", "street", "city", "country", "zip"]
+_lock = threading.RLock()
+
+
+def clean(text):
+    return "" if text is None else re.sub(r"[\t\r\n]", " ", text).strip()
+
+
+def new_salt():
+    return os.urandom(16)
+
+
+def hash_password(password, salt):
+    key = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120_000, 32)
+    return base64.b64encode(key).decode("ascii")
+
+
+def _read_lines(path):
+    path = Path(path)
+    if not path.exists():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+
+
+def _append_line(path, line):
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def read_all():
+    return [line.split("\t") for line in _read_lines(FILE)]
+
+
+def add(form):
+    with _lock:
+        for key in REQUIRED:
+            if not clean(form.get(key)):
+                return "Please fill in all required fields (*)."
+        user = clean(form.get("username"))
+        password = form.get("password")
+        if len(user) < 3:
+            return "Username must be at least 3 characters."
+        for row in read_all():
+            if row[0].lower() == user.lower():
+                return "That username is already taken."
+        salt = new_salt()
+        line = "\t".join([
+            user, base64.b64encode(salt).decode("ascii"), hash_password(password, salt),
+            clean(form.get("first")), clean(form.get("last")), clean(form.get("phone")),
+            clean(form.get("street")), clean(form.get("apt")), clean(form.get("city")),
+            clean(form.get("country")), clean(form.get("zip")), datetime.now().isoformat()])
+        _append_line(FILE, line)
+        return None
+
+
+def login(username, password):
+    if username is None or password is None:
+        return None
+    with _lock:
+        for row in read_all():
+            if row[0].lower() == username.strip().lower():
+                salt = base64.b64decode(row[1])
+                ok = hmac.compare_digest(hash_password(password, salt).encode("utf-8"),
+                                         row[2].encode("utf-8"))
+                return row[3] if ok else None
+    return None
