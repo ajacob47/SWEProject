@@ -1,0 +1,69 @@
+order_db.py
+
+
+from datetime import datetime
+import threading
+from pathlib import Path
+
+FILE = Path("orders.db")
+_lock = threading.RLock()
+
+
+def _read_lines(path):
+    path = Path(path)
+    if not path.exists():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+
+
+def _write_lines(path, lines):
+    with open(path, "w", encoding="utf-8") as f:
+        for line in lines:
+            f.write(line + "\n")
+
+
+def _append_line(path, line):
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def read_all():
+    with _lock:
+        rows = [line.split("\t") for line in _read_lines(FILE)]
+    return [r for r in rows if len(r) >= 5]
+
+
+def for_customer(customer_id):
+    rows = [r for r in read_all() if r[1].lower() == customer_id.lower()]
+    rows.sort(key=lambda r: r[2])
+    return rows
+
+
+def add(order_id, customer_id, date, total, items, address, tip, payment, status):
+    with _lock:
+        _append_line(FILE, "\t".join([order_id, customer_id, date, total, items, datetime.now().isoformat(),
+                                            address, tip, payment, status]))
+
+
+def set_status(order_id, status):
+    with _lock:
+        out = []
+        for line in _read_lines(FILE):
+            r = line.split("\t")
+            if len(r) >= 5 and r[0] == order_id:
+                r += [""] * (10 - len(r))
+                r[9] = status
+                line = "\t".join(r)
+            out.append(line)
+        _write_lines(FILE, out)
+
+
+def current():
+    return [r for r in read_all() if len(r) > 9 and r[9].strip() and r[9].strip().lower() != "delivered"]
+
+
+def by_id(order_id):
+    for r in read_all():
+        if r[0] == order_id:
+            return r
+    return None
