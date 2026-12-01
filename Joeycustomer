@@ -1,0 +1,53 @@
+customer.py
+
+
+class Customer:
+
+    def __init__(self, customer_id=0, name="", email="", phone="", address="", delivery_info="", card_number=""):
+        self._customer_id = customer_id
+        self._name = name
+        self._email = email
+        self._phone = phone
+        self._address = address
+        self._delivery_info = delivery_info
+        self._card_number = card_number
+
+
+    def get_customer_id(self):
+        return self._customer_id
+
+    def get_name(self):
+        return self._name
+
+    def get_email(self):
+        return self._email
+
+    def get_phone(self):
+        return self._phone
+
+    def get_address(self):
+        return self._address
+
+    def get_delivery_info(self):
+        return self._delivery_info
+
+    def get_card_number(self):
+        return self._card_number
+
+    def update_address(self, new_address):
+        self._address = new_address
+
+    def update_delivery_info(self, new_delivery_info):
+        self._delivery_info = new_delivery_info
+
+    def _create(self):
+        if self._customer_id == 0:
+            from customer_database import CustomerDatabase
+            self._customer_id = CustomerDatabase.generate_id()
+
+    def contact(self, subject, message):
+        print("[Email to %s <%s>] %s: %s" % (self._name, self._email, subject, message))
+
+    def __repr__(self):
+        return "Customer(id=%s, name=%s, email=%s, phone=%s, address=%s)" % (
+            self._customer_id, self._name, self._email, self._phone, self._address)
