@@ -1,0 +1,161 @@
+customer_database.py
+
+
+import base64
+import hmac
+import threading
+from pathlib import Path
+
+from customer import Customer
+from employee_db import clean, hash_password, new_salt
+
+
+def _read_lines(path):
+    path = Path(path)
+    if not path.exists():
+        return []
+    return [line for line in path.read_text(encoding="utf-8").split("\n") if line.strip()]
+
+
+def _write_lines(path, lines):
+    with open(path, "w", encoding="utf-8") as f:
+        for line in lines:
+            f.write(line + "\n")
+
+
+class CustomerDatabase:
+    FILE = Path("customers.db")
+    _next_id = 1
+    _id_lock = threading.Lock()
+
+    def __init__(self):
+        self._lock = threading.RLock()
+        self._customer_list = []     # Internal collection of loaded customer records.
+        self._credentials = {}       # customerID -> (salt, hash) for customers who can log in
+        self._load()
+        self._add_default_customers()
+
+
+    def find_customer_by_id(self, customer_id):
+        with self._lock:
+            for c in self._customer_list:
+                if c.get_customer_id() == customer_id:
+                    return c
+        return None
+
+    def fetch_customer_details(self, email):
+        if email is None:
+            return None
+        with self._lock:
+            for c in self._customer_list:
+                if c.get_email().lower() == email.strip().lower():
+                    return c
+        return None
+
+    def save_customer(self, customer):
+        if customer is None:
+            return False
+        with self._lock:
+            if customer.get_customer_id() == 0:
+                customer._create()
+            for i, c in enumerate(self._customer_list):
+                if c.get_customer_id() == customer.get_customer_id():
+                    self._customer_list[i] = customer
+                    break
+            else:
+                self._customer_list.append(customer)
+            try:
+                self._persist()
+                return True
+            except OSError:
+                return False
+
+    def is_established_customer(self, customer_id):
+        return self.find_customer_by_id(customer_id) is not None
+
+
+    def search(self, text):
+        needle = (text or "").strip().lower()
+        out = []
+        with self._lock:
+            for c in self._customer_list:
+                hay = ("%s %s %s %s %s" % (c.get_customer_id(), c.get_name(), c.get_email(),
+                                           c.get_phone(), c.get_address())).lower()
+                if not needle or needle in hay:
+                    out.append(c)
+        return out
+
+    def register(self, customer, password):
+        with self._lock:
+            if self.fetch_customer_details(customer.get_email()) is not None:
+                return "That username is already taken."
+            customer._create()
+            salt = new_salt()
+            self._credentials[customer.get_customer_id()] = (
+                base64.b64encode(salt).decode("ascii"), hash_password(password, salt))
+            self._customer_list.append(customer)
+            self._persist()
+            return None
+
+    def login(self, email, password):
+        with self._lock:
+            c = self.fetch_customer_details(email)
+            if c is None or password is None:
+                return None
+            cred = self._credentials.get(c.get_customer_id())
+            if cred is None:
+                return None
+            salt = base64.b64decode(cred[0])
+            ok = hmac.compare_digest(hash_password(password, salt).encode("utf-8"), cred[1].encode("utf-8"))
+            return c if ok else None
+
+    @classmethod
+    def generate_id(cls):
+        with cls._id_lock:
+            value = cls._next_id
+            cls._next_id += 1
+            return value
+
+
+    def _add_default_customers(self):
+        if self.fetch_customer_details("johndoe") is not None:
+            return
+        old = self.fetch_customer_details("john.doe@example.com")
+        if old is not None:                  # customers saved before usernames existed: John Doe logs in as "johndoe"
+            old._email = "johndoe"
+            self._persist()
+            return
+        error = self.register(
+            Customer(0, "John Doe", "johndoe", "555-123-4567",
+                     "123 Main St, Springfield 12345, United States", "Leave at front door", ""),
+            "password123")
+        if error:
+            raise RuntimeError("Could not add default customer John Doe: " + error)
+
+
+    def _load(self):
+        biggest = 0
+        for line in _read_lines(self.FILE):
+            r = line.split("\t")
+            if len(r) < 7:
+                continue
+            try:
+                customer_id = int(r[0])
+            except ValueError:
+                continue                  # skip old-format lines
+            self._customer_list.append(Customer(customer_id, r[1], r[2], r[3], r[4], r[5], r[6]))
+            if len(r) >= 9 and r[7]:
+                self._credentials[customer_id] = (r[7], r[8])
+            biggest = max(biggest, customer_id)
+        with CustomerDatabase._id_lock:
+            CustomerDatabase._next_id = biggest + 1
+
+    def _persist(self):
+        lines = []
+        for c in self._customer_list:
+            salt, hashed = self._credentials.get(c.get_customer_id(), ("", ""))
+            lines.append("\t".join([
+                str(c.get_customer_id()), clean(c.get_name()), clean(c.get_email()),
+                clean(c.get_phone()), clean(c.get_address()), clean(c.get_delivery_info()),
+                clean(c.get_card_number()), salt, hashed]))
+        _write_lines(self.FILE, lines)
