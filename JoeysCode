@@ -1,1 +1,955 @@
+Pizza Shop.py
 
+import tkinter as tk
+from datetime import date
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from fractions import Fraction
+from pathlib import Path
+from tkinter import messagebox
+
+import employee_db
+import order_db
+from customer import Customer
+from customer_database import CustomerDatabase
+from dish import Dish
+from menu import Menu
+
+try:
+    from PIL import Image, ImageTk
+except ImportError:
+    Image = None
+
+cream = "#fff0c7"
+yellow = "#ffffcc"
+red = "#a60f0f"
+darkRed = "#660101"
+black = "#000000"
+white = "#ffffff"
+mushroom = "#d9cfb5"
+orange = "#f4b77c"
+gray = "#706860"
+blue = "#156082"
+brown = "#4d3a0a"
+pink = "#ffe0e0"
+
+
+CUSTOMERS = CustomerDatabase()
+MENU = Menu()
+
+if [d.get_name() for d in MENU.get_dish_list()] == ["Pepperoni Pizza"]:
+    for name in ["Meat Lover Pizza", "Veggie Pizza", "Cheese Pizza", "House Special Pizza", "Create Your Own"]:
+        MENU.add(Dish(0, name, 15.99, Dish.standard_pizza_options()))
+
+
+def item(item_id, name, price, unit):
+    return Dish(item_id, name, float(price), ["Size|%s|%s" % (unit, price)])
+
+
+BEVERAGES = Menu(2, "Beverages", "beverages.db", [
+    item(1, "Fruit Soda", "3.99", "2-Liter"), item(2, "Cola", "3.99", "2-Liter"), item(3, "Water", "1.99", "2-Liter"),
+    item(4, "Mr. Spice", "3.99", "2-Liter"), item(5, "Cola- Zero Sugar", "3.99", "2-Liter")])
+SIDES = Menu(3, "Sides", "sides.db", [
+    item(1, "Wings", "9.99", "10-count"), item(2, "Garlic Knot", "8.50", "8-count"),
+    item(3, "Garden Salad", "10.99", "Each"), item(4, "Stuffed Peppers", "11.99", "4-count"),
+    item(5, "Pepperoni Cheese-Sticks", "9.99", "14 sticks")])
+DESSERTS = Menu(4, "Desserts", "desserts.db", [
+    item(1, "Chocolate Cake", "5.99", "1 slice"), item(2, "Cinna-Bits", "6.99", "10 pieces"),
+    item(3, "Brookie Bites", "9.99", "10 pieces"), item(4, "Chocolate Chip Cookie", "9.99", "1 dozen"),
+    item(5, "Brownie", "9.99", "9 pieces")])
+ITEM_MENUS = {"beverages": BEVERAGES, "sides": SIDES, "desserts": DESSERTS}
+
+
+def parse_price(text):
+    try:
+        value = Decimal(text.strip())
+    except (InvalidOperation, AttributeError):
+        return None
+    return value if value.is_finite() else None
+
+
+def parse_line(text):
+    text = text.strip().lstrip("$").strip()
+    i = text.find("(")
+    number = text if i < 0 else text[:i].strip()
+    unit = "" if i < 0 else text[i + 1:].replace(")", "").strip()
+    price = parse_price(number)
+    if price is None or price <= 0:
+        return None
+    return price, unit
+
+
+def fmt_date(iso):
+    try:
+        d = date.fromisoformat(iso)
+        return "%d/%d/%02d" % (d.month, d.day, d.year % 100)
+    except ValueError:
+        return iso
+
+
+def fmt_total(text):
+    try:
+        return "$" + format(Decimal(text).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")
+    except (InvalidOperation, ValueError):
+        return text
+
+
+def customer_by_id(text):
+    try:
+        return CUSTOMERS.find_customer_by_id(int(text.strip()))
+    except ValueError:
+        return None
+
+def register_customer(f):
+    clean = employee_db.clean
+    for key in ["username", "password", "first", "last", "phone", "street", "city", "country", "zip"]:
+        if not clean(f.get(key)):
+            return "Please fill in all required fields (*)."
+    username = clean(f.get("username"))
+    if len(username) < 3 or " " in username:
+        return "Username must be at least 3 characters, with no spaces."
+    apt = clean(f.get("apt"))
+    address = (clean(f.get("street")) + (", " + apt if apt else "") + ", " + clean(f.get("city")) + " "
+               + clean(f.get("zip")) + ", " + clean(f.get("country")))
+    customer = Customer(0, clean(f.get("first")) + " " + clean(f.get("last")), username, clean(f.get("phone")),
+                        address, clean(f.get("delivery")), "")
+    return CUSTOMERS.register(customer, f.get("password"))
+
+
+def seed_orders():
+    john = CUSTOMERS.fetch_customer_details("johndoe")
+    if john is None:
+        return
+    existing = order_db.by_id("123456")
+    if existing is not None:
+        if len(existing) < 10 or not existing[9].strip():
+            order_db.set_status("123456", "In Oven")
+        return
+    order_db.add("123456", str(john.get_customer_id()), "2026-09-25", "23.98",
+                 "1 Large Pizza|16.99|Sauce: Marinara|Crust Regular|Toppings Pepperoni;1 Large Coke|2.99",
+                 "123 ABC Street", "4.00", "Credit Card ************1234", "In Oven")
+
+
+
+def add_item(menu, name, unit, price):
+    name = Dish.clean_text(name, 40)
+    if not name:
+        return "Please type a name."
+    new_dish = Dish(0, name, 0.0, [])
+    err = new_dish.add_option(Dish.SIZE, Dish.clean_text(unit, 20) or "Each", price)
+    if err is None:
+        menu.add(new_dish)
+    return err
+
+
+def rename_item(menu, dish, name):
+    name = Dish.clean_text(name, 40)
+    if not name:
+        return "Please type a name."
+    dish.set_name(name)
+    menu.save()
+    return None
+
+
+def reprice_item(menu, dish, unit, price):
+    sizes = dish.get_options(Dish.SIZE)
+    if not sizes:
+        return "That item has no price."
+    unit = Dish.clean_text(unit, 20) or "Each"
+    err = None
+    if sizes[0][0] != unit:
+        err = dish.rename_option(Dish.SIZE, sizes[0][0], unit)
+    if err is None:
+        err = dish.set_option_price(Dish.SIZE, unit, price)
+    if err is None:
+        menu.save()
+    return err
+
+iconFolder = Path(__file__).resolve().parent / "images"
+iconCache = {}
+
+
+def load_icon(name, size):
+    key = (name, size)
+    if key in iconCache:
+        return iconCache[key]
+    path = iconFolder / (name + ".png")
+    if Image is not None:
+        img = Image.open(path).convert("RGBA")
+        scale = min(size[0] / img.width, size[1] / img.height)
+        img = img.resize((max(1, round(img.width * scale)), max(1, round(img.height * scale))), Image.LANCZOS)
+        icon = ImageTk.PhotoImage(img)
+    else:
+        icon = tk.PhotoImage(file=str(path))
+        scale = Fraction(min(size[0] / icon.width(), size[1] / icon.height())).limit_denominator(8)
+        icon = icon.zoom(max(1, scale.numerator)).subsample(scale.denominator)
+    iconCache[key] = icon
+    return icon
+
+
+def picture(parent, name, width, height, bg):
+    return tk.Label(parent, image=load_icon(name, (width, height)), bg=bg, bd=0)
+
+
+def avatar(parent, size, color, bg):
+    c = tk.Canvas(parent, width=size, height=size, bg=bg, highlightthickness=0)
+    c.create_oval(0, 0, size - 1, size - 1, fill=color, outline=color)
+    c.create_image(size // 2, size // 2, image=load_icon("person", (round(size * 0.65), round(size * 0.65))))
+    return c
+
+
+root = tk.Tk()
+root.title("Mom and Pop Pizza Shop")
+root.geometry("1100x760")
+root.resizable(False, False)
+root.config(bg=cream)
+
+currentEmployee = ""
+currentCustomer = ""
+currentDishId = 0
+currentCategory = ""
+
+
+def showPage(page):
+    page.tkraise()
+
+
+def clear(frame):
+    for widget in frame.winfo_children():
+        widget.destroy()
+
+
+def draw_text(parent, x, y, words, size=14, color=black, bold=False, bg=None, anchor="nw", **options):
+    if bg is None:
+        bg = parent.cget("bg")
+    label = tk.Label(parent, text=words, font=("Arial", size, "bold" if bold else "normal"), fg=color, bg=bg, **options)
+    label.place(x=x, y=y, anchor=anchor)
+    return label
+
+
+def makeButton(parent, x, y, words, command, size=14, color=white, bg=darkRed, **options):
+    button = tk.Button(parent, text=words, font=("Arial", size), fg=color, bg=bg, activebackground=bg, command=command, **options)
+    button.place(x=x, y=y)
+    return button
+
+
+def makeEntry(parent, x, y, width=30, size=14, show=None):
+    box = tk.Entry(parent, width=width, font=("Arial", size), bg="#e8e8e8", relief="solid", bd=1, show=show)
+    box.place(x=x, y=y)
+    return box
+
+def makeBackButton(parent, command, color=orange):
+    back = tk.Button(parent, text="Back", font=("Arial", 16), bg=color, fg=black, activebackground=color, command=command)
+    back.place(relx=1.0, x=-15, y=12, anchor="ne", width=140)
+    return back
+
+
+def makeTile(parent, x, y, words, icon, width, height, bg, command, size=20):
+    tile = tk.Frame(parent, bg=bg)
+    tile.place(x=x, y=y)
+    picture(tile, icon, width, height, bg).pack(padx=10, pady=5)
+    tk.Label(tile, text=words, font=("Arial", size), bg=bg).pack(pady=8)
+    on_click(tile, command)
+    return tile
+
+
+def on_click(widget, command):
+    widget.bind("<Button-1>", lambda event: command())
+    widget.configure(cursor="hand2")
+    for child in widget.winfo_children():
+        on_click(child, command)
+
+
+def on_right_click(widget, handler):
+    for sequence in ("<Button-3>", "<Button-2>", "<Control-Button-1>"):
+        widget.bind(sequence, handler)
+    for child in widget.winfo_children():
+        on_right_click(child, handler)
+
+
+def popup(event, choices):
+    menu = tk.Menu(event.widget, tearoff=0, font=("Arial", 12))
+    for words, command in choices:
+        menu.add_command(label=words, command=command)
+    try:
+        menu.tk_popup(event.x_root, event.y_root)
+    finally:
+        menu.grab_release()
+
+
+def edit_in_place(label, start_text, save, min_width=150):
+    box = tk.Entry(label.master, font=label.cget("font"), bg=white, relief="solid", bd=1, justify="center")
+    box.insert(0, start_text)
+    box.place(in_=label, x=0, y=0, width=max(label.winfo_width(), min_width), height=max(label.winfo_height(), 28))
+    box.focus_set()
+    box.select_range(0, tk.END)
+    done = []
+
+    def finish(pressed_enter):
+        if done:
+            return
+        if box.get().strip() == start_text.strip():
+            done.append(1)
+            box.destroy()
+            return
+        err = save(box.get())
+        if err is None:
+            done.append(1)
+        elif pressed_enter:
+            box.config(bg=pink)
+        else:
+            done.append(1)
+            box.destroy()
+
+    def cancel(event=None):
+        done.append(1)
+        box.destroy()
+
+    box.bind("<Return>", lambda event: finish(True))
+    box.bind("<Escape>", cancel)
+    box.bind("<FocusOut>", lambda event: finish(False))
+
+
+def showMessage(page, words):
+    if words:
+        page.notice.config(text=words)
+        page.notice.place(x=page.noticePos[0], y=page.noticePos[1])
+        page.notice.lift()
+    else:
+        page.notice.place_forget()
+
+
+def makePage(title, kind="employee", bg=None):
+    if bg is None:
+        bg = yellow if kind == "employee" else cream
+    page = tk.Frame(root, bg=bg)
+    page.place(x=0, y=0, relwidth=1, relheight=1)
+    if kind == "plain":
+        picture(page, "star", 90, 85, bg).place(x=300, y=10)
+        draw_text(page, 380, 22, "Mom and Pop Pizza Shop", 34)
+        draw_text(page, 470, 80, "Online Ordering Service", 14, brown)
+        page.banner = tk.Label(page, text=title, font=("Arial", 30, "bold"), bg=red, fg=white, anchor="w", padx=60)
+        page.banner.place(x=0, y=120, relwidth=1, height=70)
+        page.body = tk.Frame(page, bg=bg)             # only used by the "coming soon" page
+        page.body.place(x=0, y=200, relwidth=1, relheight=1, height=-260)
+        footer = tk.Frame(page, bg=red)
+        footer.place(x=0, rely=1.0, y=-60, relwidth=1, height=60)
+    else:
+        sidebar = tk.Frame(page, bg=mushroom)
+        sidebar.place(x=0, y=0, width=95, relheight=1)
+        burger = picture(sidebar, "bars", 50, 32, mushroom)
+        burger.place(x=22, y=28)
+        burger.configure(cursor="hand2")
+        burger.bind("<Button-1>", lambda event: openMenu(event, kind))
+        avatar(page, 88, "red", bg).place(x=115, y=15)
+        if kind == "customer":
+            picture(page, "cart", 110, 100, bg).place(x=950, y=10)
+        else:
+            picture(page, "star", 100, 95, bg).place(x=250, y=8)
+            draw_text(page, 365, 40, "Mom and Pop Pizza Shop", 22)
+            draw_text(page, 430, 78, "Online Ordering Service", 12, brown)
+        page.banner = tk.Label(page, text=title, font=("Arial", 34), bg=red, fg=white)
+        page.banner.place(x=95, y=125, relwidth=1, width=-95, height=70)
+        page.body = tk.Frame(page, bg=bg)
+        page.body.place(x=95, y=195, relwidth=1, width=-95, relheight=1, height=-255)
+        footer = tk.Frame(page, bg=red)
+        footer.place(x=95, rely=1.0, y=-60, relwidth=1, width=-95, height=60)
+    page.notice = tk.Label(page, text="", font=("Arial", 14), bg=pink, fg="#8a0000", padx=10, pady=4)
+    page.noticePos = (115, 207)
+    draw_text(footer, 110, 18, "Contact us:", 12, white, bg=red)
+    makeButton(footer, 500, 14, "About us", lambda: openSoon(soonPageFor(kind), "About us", page), 12, white, red, bd=0)
+    makeButton(footer, 880, 14, "Careers", lambda: openSoon(soonPageFor(kind), "Careers", page), 12, white, red, bd=0)
+    return page
+
+
+def soonPageFor(kind):
+    return {"plain": plainSoonPage, "employee": employeeSoonPage, "customer": customerSoonPage}[kind]
+
+
+def openSoon(page, title, backPage):
+    page.banner.config(text=title)
+    clear(page.body)
+    draw_text(page.body, 60, 80, title + " - coming soon.", 22, brown)
+    makeBackButton(page.body, lambda: showPage(backPage))
+    showPage(page)
+
+
+def openMenu(event, kind):
+    if kind == "customer":
+        choices = [("Home", lambda: showPage(customerHome))]
+        for words in ("Pizza", "Beverages", "Sides", "Desserts"):
+            choices.append((words, lambda w=words: openSoon(customerSoonPage, w, customerHome)))
+    else:
+        choices = [("Home", lambda: openEmployeeHome()),
+                   ("Edit Menu", lambda: showPage(editMenuPage)), ("Orders", lambda: openOrders()),
+                   ("Customers", lambda: openCustomers())]
+    choices.append(("Log out", logOut))
+    popup(event, choices)
+
+
+def logOut():
+    global currentEmployee, currentCustomer
+    currentEmployee = ""
+    currentCustomer = ""
+    showPage(homePage)
+
+
+
+homePage = makePage("Login:", "plain")
+loginPanel = tk.Frame(homePage, bg=mushroom)
+loginPanel.place(x=0, y=250, relwidth=1, height=380)
+
+for x, who, color in ((300, "Customer", blue), (650, "Employee", "red")):
+    circle = avatar(loginPanel, 150, color, mushroom)
+    circle.place(x=x, y=70)
+    circle.configure(cursor="hand2")
+    if who == "Customer":
+        circle.bind("<Button-1>", lambda event: openSoon(plainSoonPage, "Customer", homePage))   # customer side: coming soon
+    else:
+        circle.bind("<Button-1>", lambda event, w=who: showPage(loginPages[w]))
+    draw_text(loginPanel, x + 75, 250, who + " Login", 18, anchor="n")
+
+
+
+# Login page for customers or employees (both log in with a username).
+def buildLoginPage(who):
+    page = makePage(who + " Login:", "plain")
+    draw_text(page, 300, 230, "Username:", 18)
+    page.nameBox = makeEntry(page, 330, 268, 45, 16)
+    draw_text(page, 300, 330, "Password:", 18)
+    page.passwordBox = makeEntry(page, 330, 368, 45, 16, "*")
+    page.error = draw_text(page, 330, 410, "", 14, "#8a0000")
+
+    def submit():
+        global currentEmployee, currentCustomer
+        name, password = page.nameBox.get(), page.passwordBox.get()
+        if who == "Customer":
+            customer = CUSTOMERS.login(name, password)
+            if customer is None:
+                page.error.config(text="Invalid username or password.")
+                return
+            currentCustomer = customer.get_name().split(" ")[0]
+            showPage(customerHome)
+        else:
+            first = employee_db.login(name, password)
+            if first is None:
+                page.error.config(text="Invalid username or password.")
+                return
+            currentEmployee = first
+            openEmployeeHome()
+        page.nameBox.delete(0, tk.END)
+        page.passwordBox.delete(0, tk.END)
+        page.error.config(text="")
+
+    page.submit = submit
+    makeButton(page, 450, 445, "Submit", submit, 18, white, darkRed, padx=50, pady=6)
+    draw_text(page, 210, 540, "Don't already have an account? Sign up here to start your pizza ordering journey!", 14, brown)
+    makeButton(page, 470, 575, "Sign up here", lambda: showPage(signupPages[who]), 16, brown, mushroom, padx=20, pady=6)
+    makeButton(page, 950, 135, "Back", lambda: showPage(homePage), 14, black, orange)
+    page.passwordBox.bind("<Return>", lambda event: submit())
+    page.nameBox.bind("<Return>", lambda event: page.passwordBox.focus_set())
+    return page
+
+
+loginPages = {"Customer": buildLoginPage("Customer"), "Employee": buildLoginPage("Employee")}
+
+countries = ["United States", "Canada", "Mexico", "United Kingdom", "Other"]
+
+
+def buildSignupPage(who):
+    page = makePage(who + " Sign-Up", "plain", mushroom)
+    page.boxes = {}
+    first = ("Username:", "username")
+    left = [first, ("Password:", "password"), ("First Name:", "first"), ("Last Name:", "last"), ("Phone Number:", "phone")]
+    if who == "Customer":
+        left.append(("Delivery Instructions:", "delivery"))
+    right = [("Street Address:", "street"), ("Apt, Suite, etc.:", "apt"), ("City:", "city")]
+    for x, fields in ((120, left), (620, right)):
+        for i, (words, key) in enumerate(fields):
+            draw_text(page, x, 215 + i * 58, ("" if key in ("apt", "delivery") else "* ") + words, 16)
+            page.boxes[key] = makeEntry(page, x + 20, 245 + i * 58, 28, 14, "*" if key == "password" else None)
+    draw_text(page, 620, 395, "* Country:", 16)
+    country = tk.StringVar(value=countries[0])
+    tk.OptionMenu(page, country, *countries).place(x=640, y=425, width=250)
+    draw_text(page, 620, 470, "* ZIP/Postal Code:", 16)
+    page.boxes["zip"] = makeEntry(page, 640, 500, 25, 14)
+    error = draw_text(page, 120, 575, "", 14, "#8a0000")
+
+    def submit():
+        form = {key: box.get() for key, box in page.boxes.items()}
+        form["country"] = country.get()
+        err = register_customer(form) if who == "Customer" else employee_db.add(form)
+        if err:
+            error.config(text=err)
+            return
+        messagebox.showinfo("Account created", "Welcome, " + form["first"].strip() + "! You can now log in.")
+        for box in page.boxes.values():
+            box.delete(0, tk.END)
+        error.config(text="")
+        showPage(loginPages[who])
+
+    makeButton(page, 450, 610, "Submit", submit, 18, white, darkRed, padx=50, pady=4)
+    draw_text(page, 670, 616, "Already have an account?", 14, brown)
+    makeButton(page, 900, 612, "Login here", lambda: showPage(loginPages[who]), 14, brown, mushroom)
+    page.submit = submit
+    return page
+
+
+signupPages = {"Customer": buildSignupPage("Customer"), "Employee": buildSignupPage("Employee")}
+
+plainSoonPage = makePage("", "plain")
+employeeSoonPage = makePage("", "employee")
+customerSoonPage = makePage("", "customer")
+
+
+customerHome = makePage("Special", "customer")
+draw_text(customerHome, 120, 150, "Weekly Special:", 13, white, True, red)
+makeButton(customerHome, 980, 150, "Order Now", lambda: openSoon(customerSoonPage, "Order", customerHome), 12, white, "#0b2a3a")
+customerTiles = [("Pizza", "pizza"), ("Beverages", "bottle"), ("Sides", "sides"), ("Desserts", "cake")]
+for i, (words, icon) in enumerate(customerTiles):
+    makeTile(customerHome.body, 40 + i * 240, 120, words, icon, 190, 170, cream,
+             lambda w=words: openSoon(customerSoonPage, w, customerHome))
+
+employeeHome = makePage("Welcome", "employee")
+employeeTiles = [("Menu", "menu", lambda: showPage(editMenuPage)), ("Orders", "cart", lambda: openOrders()),
+                 ("Customers", "person", lambda: openCustomers())]
+for i, (words, icon, command) in enumerate(employeeTiles):
+    makeTile(employeeHome.body, 130 + i * 290, 110, words, icon, 140, 130, yellow, command, 22)
+
+
+def openEmployeeHome():
+    employeeHome.banner.config(text="Welcome " + currentEmployee)
+    showPage(employeeHome)
+
+
+editMenuPage = makePage("Edit Menu", "employee")
+makeBackButton(editMenuPage.body, openEmployeeHome)
+editTiles = [("Pizza", "pizza", lambda: openPizzaMenu()), ("Drink", "bottle", lambda: openItemsMenu("beverages")),
+             ("Sides", "sides", lambda: openItemsMenu("sides")), ("Desserts", "cake", lambda: openItemsMenu("desserts"))]
+for i, (words, icon, command) in enumerate(editTiles):
+    makeTile(editMenuPage.body, 60 + i * 230, 60, words, icon, 170, 150, yellow, command, 18)
+draw_text(editMenuPage.body, 400, 280, "Reviews", 16)
+for i, review in enumerate(("Super tasty pizzas", "Garden salad is to die for")):
+    card = tk.Frame(editMenuPage.body, bg=yellow, highlightbackground=black, highlightthickness=1)
+    card.place(x=330 + i * 190, y=315, width=150, height=110)
+    tk.Frame(card, bg=blue, width=48, height=32).pack(pady=8)
+    tk.Label(card, text=review, font=("Arial", 11), bg=yellow, wraplength=130).pack()
+makeButton(editMenuPage.body, 420, 450, "Edit Reviews", lambda: openSoon(employeeSoonPage, "Reviews", editMenuPage), 16, white, "#5c0a0a", padx=30)
+
+
+def menuSpot(i):
+    return 150 + (i % 3) * 260, 20 + (i // 3) * 110
+
+def makeMenuPage(title):
+    page = tk.Frame(root, bg=cream)
+    page.place(x=0, y=0, relwidth=1, relheight=1)
+    tk.Button(page, text="<-Back", font=("Arial", 10), bg=red, fg=white, bd=0, command=lambda: showPage(editMenuPage)).place(x=20, y=20)
+    tk.Label(page, text=title, font=("Arial", 30, "bold"), bg=cream, fg=red).place(relx=0.5, y=60, anchor="n")
+    page.banner = tk.Frame(page)
+    page.body = tk.Frame(page, bg=cream)
+    page.body.place(x=0, y=150, relwidth=1, relheight=1, height=-150)
+    page.notice = tk.Label(page, text="", font=("Arial", 14), bg=pink, fg="#8a0000", padx=10, pady=4)
+    page.noticePos = (150, 120)
+    return page
+
+
+pizzaMenuPage = makeMenuPage("Pizza")
+drinkMenuPage = makeMenuPage("Beverages")
+sideMenuPage = makeMenuPage("Sides")
+dessertMenuPage = makeMenuPage("Desserts")
+itemPages = {"beverages": drinkMenuPage, "sides": sideMenuPage, "desserts": dessertMenuPage}
+
+
+rightClickSequences = ("<Button-3>", "<Button-2>", "<Control-Button-1>")
+
+def pizzaSpot(i):
+    return 150 + (i % 3) * 260, 20 + (i // 3) * 110
+
+
+def openPizzaMenu(err=""):
+    MENU.update()
+    body = pizzaMenuPage.body
+    clear(body)
+    showMessage(pizzaMenuPage, err)
+    body.hint = draw_text(body, 150, 40 + 110 * ((len(MENU.get_dish_list()) + 2) // 3), "Click a pizza to change its options. Right-click a pizza to rename or delete it. Right-click here to add one.", 11, brown)
+    for i, dish in enumerate(MENU.get_dish_list()):
+        x, y = pizzaSpot(i)
+        button = tk.Button(body, text=dish.get_name(), font=("Arial", 16), bg=red, fg=white, activebackground=darkRed,
+                           activeforeground=white, bd=0, width=19, height=2, command=lambda d=dish: openBuilder(d.get_id()))
+        button.place(x=x, y=y)
+        on_right_click(button, lambda event, d=dish, b=button: popup(event, [
+            ("Edit", lambda: edit_in_place(b, d.get_name(), lambda typed: renamePizza(d, typed), 200)),
+            ("Delete", lambda: deletePizza(d))]))
+    for blank in (body, pizzaMenuPage):
+        for sequence in rightClickSequences:
+            blank.bind(sequence, lambda event: popup(event, [("Add pizza", addPizzaBox)]))
+    showPage(pizzaMenuPage)
+
+
+def addPizzaBox():
+    body = pizzaMenuPage.body
+    x, y = pizzaSpot(len(MENU.get_dish_list()))
+    box = tk.Entry(body, font=("Arial", 16), width=19, bg=white, relief="solid", bd=1)
+    box.place(x=x, y=y, height=36)
+    box.focus_set()
+    box.bind("<Escape>", lambda event: box.destroy())
+    box.bind("<Return>", lambda event: addPizza(box.get()))
+
+
+def addPizza(typed):
+    name = Dish.clean_text(typed, 60)
+    if name:
+        with MENU.lock:
+            MENU.add(Dish(0, name, 15.99, Dish.standard_pizza_options()))
+    openPizzaMenu("" if name else "Please type a dish name.")
+
+
+def renamePizza(dish, typed):
+    name = Dish.clean_text(typed, 60)
+    if not name:
+        showMessage(pizzaMenuPage, "Please type a dish name.")
+        return "Please type a dish name."
+    with MENU.lock:
+        dish.set_name(name)
+        MENU.save()
+    openPizzaMenu()
+    return None
+
+
+def deletePizza(dish):
+    if messagebox.askyesno("Delete", 'Delete "' + dish.get_name() + '" from the menu?'):
+        MENU.remove_dish(dish.get_id())
+        openPizzaMenu()
+
+
+builderPage = tk.Frame(root, bg=cream)
+builderPage.place(x=0, y=0, relwidth=1, relheight=1)
+
+
+def optionSpot(group, i):
+    if group == Dish.SIZE:
+        return 20 + (i % 2) * 180, 185 + (i // 2) * 35
+    if group == Dish.SAUCE:
+        return 400 + (i % 2) * 120, 185 + (i // 2) * 30
+    if group == Dish.CRUST:
+        return 700, 185 + i * 30
+    return 15 + (i % 6) * 165, 325 + (i // 6) * 35
+
+
+def groupAt(x, y):
+    if y >= 285:
+        return Dish.TOPPING
+    if x < 380:
+        return Dish.SIZE
+    return Dish.SAUCE if x < 680 else Dish.CRUST
+
+
+def openBuilder(dishId, err=""):
+    global currentDishId
+    currentDishId = dishId
+    MENU.update()
+    dish = MENU.find_dish(dishId)
+    if dish is None:
+        openPizzaMenu("That dish no longer exists.")
+        return
+    page = builderPage
+    clear(page)
+    page.keep = []
+    panel = tk.Frame(page, bg=mushroom)
+    panel.place(x=0, y=130, relwidth=1, height=630)
+    tk.Label(page, text=dish.get_name(), font=("Arial", 28), bg=cream, fg=black).place(x=390, y=15)
+    tk.Button(page, text="<- Back", bg=darkRed, fg=white, command=lambda: openPizzaMenu()).place(x=15, y=20)
+    tk.Frame(page, bg=red, height=5).place(x=0, y=70, relwidth=1)
+    page.hint = tk.Label(page, text="Right-click an option to edit, delete or change its price. Right-click a section to add one.", bg=cream, font=("Arial", 12))
+    page.hint.place(x=20, y=85)
+    page.notice = tk.Label(page, text="", font=("Arial", 14), bg=pink, fg="#8a0000", padx=10, pady=4)
+    page.noticePos = (20, 100)
+    for words, x in (("Size:", 20), ("Sauce:", 400), ("Crust:", 700)):
+        tk.Label(page, text=words, bg=mushroom, fg=black, font=("Arial", 12, "bold")).place(x=x, y=155)
+    tk.Label(page, text="Toppings:", bg=red, fg=white, font=("Arial", 12, "bold"), anchor="w", padx=15).place(x=0, y=285, relwidth=1, height=30)
+    for group in (Dish.SIZE, Dish.SAUCE, Dish.CRUST, Dish.TOPPING):
+        options = dish.get_options(group)
+        chosen = tk.StringVar(value=options[0][0] if options else "")
+        page.keep.append(chosen)
+        for i, (label, price) in enumerate(options):
+            x, y = optionSpot(group, i)
+            words = label + ("" if not price else " - $" + price)
+            if group == Dish.TOPPING:
+                ticked = tk.BooleanVar(value=False)
+                page.keep.append(ticked)
+                option = tk.Checkbutton(page, text=words, variable=ticked, bg=mushroom, font=("Arial", 10), disabledforeground=black)
+            else:
+                option = tk.Radiobutton(page, text=words, variable=chosen, value=label, bg=mushroom, font=("Arial", 10))
+            option.place(x=x, y=y)
+            on_right_click(option, lambda event, g=group, l=label, p=price, w=option: popup(event, optionChoices(g, l, p, w)))
+    for blank in (panel, page):
+        for sequence in rightClickSequences:
+            blank.bind(sequence, lambda event: popup(event, [("Add option", lambda: addOption(
+                groupAt(event.x_root - page.winfo_rootx(), event.y_root - page.winfo_rooty())))]))
+    showMessage(page, err)
+    showPage(page)
+
+
+def optionChoices(group, label, price, shown):
+    choices = [("Edit", lambda: edit_in_place(shown, label, lambda typed: changeOption(group, label, typed))),
+               ("Delete", lambda: deleteOption(group, label))]
+    if price:
+        choices.append(("Change Price", lambda: edit_in_place(shown, price, lambda typed: changePrice(group, label, typed))))
+    return choices
+
+
+def saveDish(err):
+    if err is not None:
+        showMessage(builderPage, err)
+        return err
+    with MENU.lock:
+        MENU.save()
+    openBuilder(currentDishId)
+    return None
+
+
+def changeOption(group, label, typed):
+    with MENU.lock:
+        return saveDish(MENU.find_dish(currentDishId).rename_option(group, label, typed))
+
+
+def changePrice(group, label, typed):
+    with MENU.lock:
+        return saveDish(MENU.find_dish(currentDishId).set_option_price(group, label, parse_price(typed.replace("$", ""))))
+
+
+def deleteOption(group, label):
+    if messagebox.askyesno("Delete", 'Delete "' + label + '"?'):
+        with MENU.lock:
+            saveDish(MENU.find_dish(currentDishId).remove_option(group, label))
+
+
+def addOption(group):
+    count = len(MENU.find_dish(currentDishId).get_options(group))
+    x, y = optionSpot(group, count)
+    builderPage.hint.config(text="Type the new option and press Enter" + (" (like: Name - 15.99)." if group == Dish.SIZE else "."))
+    box = tk.Entry(builderPage, font=("Arial", 10), width=18, bg=white, relief="solid", bd=1)
+    box.place(x=x, y=y)
+    box.focus_set()
+    box.bind("<Escape>", lambda event: box.destroy())
+    box.bind("<Return>", lambda event: finishAddOption(group, box))
+
+
+def finishAddOption(group, box):
+    typed = box.get().strip()
+    name, price = typed, None
+    if group == Dish.SIZE:
+        name, dash, number = typed.rpartition("-")
+        price = parse_price(number.replace("$", ""))
+    with MENU.lock:
+        saveDish(MENU.find_dish(currentDishId).add_option(group, name.strip(), price))
+
+def openItemsMenu(category, err=""):
+    global currentCategory
+    currentCategory = category
+    menu = ITEM_MENUS[category]
+    menu.update()
+    page = itemPages[category]
+    body = page.body
+    clear(body)
+    showMessage(page, err)
+    body.hint = draw_text(body, 150, 40 + 110 * ((len(menu.get_dish_list()) + 3) // 3), "Right-click an item to edit it, delete it or change its price. Right-click here to add one.", 12, brown)
+    for i, dish in enumerate(menu.get_dish_list()):
+        sizes = dish.get_options(Dish.SIZE)
+        label, price = sizes[0] if sizes else ("Each", "")
+        unit = "" if label == "Each" else label
+        x, y = menuSpot(i)
+        button = tk.Button(body, text=dish.get_name(), font=("Arial", 16), bg=red, fg=white, activebackground=darkRed,
+                           activeforeground=white, bd=0, width=19, height=2)
+        button.place(x=x, y=y)
+        cost = tk.Label(body, text="$" + price + ("" if not unit else "(" + unit + ")"), bg=cream, font=("Arial", 12))
+        cost.place(x=x + 70, y=y + 68)
+        for widget in (button, cost):
+            on_right_click(widget, lambda event, d=dish, b=button, c=cost, p=price, u=unit: popup(event, [
+                ("Edit", lambda: edit_in_place(b, d.get_name(), lambda typed: renameItem(menu, d, typed), 200)),
+                ("Delete", lambda: deleteItem(menu, d)),
+                ("Change Price", lambda: edit_in_place(c, p + ("" if not u else "(" + u + ")"), lambda typed: repriceItem(menu, d, typed)))]))
+    for blank in (body, page):
+        for sequence in rightClickSequences:
+            blank.bind(sequence, lambda event, m=menu, p=page: popup(event, [("Add item", lambda: addItemBoxes(m, p))]))
+    showPage(page)
+
+def itemsChanged(err):
+    if err is not None:
+        showMessage(itemPages[currentCategory], err)
+        return err
+    openItemsMenu(currentCategory)
+    return None
+
+
+def renameItem(menu, dish, typed):
+    with menu.lock:
+        return itemsChanged(rename_item(menu, dish, typed))
+
+
+def repriceItem(menu, dish, typed):
+    line = parse_line(typed)
+    if line is None:
+        return itemsChanged("Please enter a price like 9.99 or 9.99(10-count).")
+    with menu.lock:
+        return itemsChanged(reprice_item(menu, dish, line[1], line[0]))
+
+
+def deleteItem(menu, dish):
+    if messagebox.askyesno("Delete", 'Delete "' + dish.get_name() + '"?'):
+        with menu.lock:
+            menu.remove_dish(dish.get_id())
+        itemsChanged(None)
+
+def addItemBoxes(menu, page):
+    body = page.body
+    x, y = menuSpot(len(menu.get_dish_list()))
+    body.hint.config(text="Type the name and press Enter, then the price like 9.99(10-count) and press Enter. Esc cancels.")
+    name = tk.Entry(body, font=("Arial", 16), width=19, bg=white, relief="solid", bd=1)
+    price = tk.Entry(body, font=("Arial", 12), width=18, bg=white, relief="solid", bd=1)
+    name.place(x=x, y=y, height=36)
+    price.place(x=x + 40, y=y + 68)
+    name.focus_set()
+    for box in (name, price):
+        box.bind("<Escape>", lambda event: (name.destroy(), price.destroy()))
+    name.bind("<Return>", lambda event: price.focus_set() if name.get().strip() else name.config(bg=pink))
+    price.bind("<Return>", lambda event: finishAddItem(menu, name, price))
+
+
+def finishAddItem(menu, name, price):
+    line = parse_line(price.get())
+    if not name.get().strip():
+        name.config(bg=pink)
+    elif line is None:
+        price.config(bg=pink)
+    else:
+        with menu.lock:
+            itemsChanged(add_item(menu, name.get(), line[1], line[0]))
+
+
+ordersPage = makePage("Orders", "employee")
+
+
+def openOrders():
+    body = ordersPage.body
+    clear(body)
+    makeBackButton(body, openEmployeeHome)
+    draw_text(body, 140, 30, "Current Orders", 20)
+    draw_text(body, 140, 90, "Order ID", 18)
+    draw_text(body, 340, 90, "Delivery Status", 18)
+    orders = order_db.current()
+    if not orders:
+        draw_text(body, 140, 140, "No current orders.", 16, brown)
+    for i, o in enumerate(orders):
+        draw_text(body, 140, 140 + i * 50, o[0], 18)
+        draw_text(body, 340, 140 + i * 50, o[9], 18)
+        makeButton(body, 620, 138 + i * 50, "View", lambda order=o: openOrder(order[0], True), 16, black, yellow, padx=18)
+    showPage(ordersPage)
+
+
+
+customersPage = makePage("Customer Search", "employee")
+
+
+def openCustomers(query=""):
+    body = customersPage.body
+    clear(body)
+    makeBackButton(body, openEmployeeHome)
+    searchBox = makeEntry(body, 140, 40, 40, 18)
+    searchBox.insert(0, query)
+    searchBox.focus_set()
+    searchBox.bind("<Return>", lambda event: openCustomers(searchBox.get()))
+    makeButton(body, 700, 38, "Search", lambda: openCustomers(searchBox.get()), 16, white, darkRed)
+    if query.strip():
+        found = CUSTOMERS.search(query)
+        if not found:
+            draw_text(body, 140, 110, "No customers found.", 16, brown)
+        columns = (("Name", 30, 140), ("Username", 170, 150), ("Phone", 320, 120), ("Address", 440, 390))
+        for title, x, width in columns:
+            draw_text(body, x, 100, title, 14, white, True, gray, width=width // 10, anchor="nw", padx=6)
+        draw_text(body, 840, 100, "View", 14, white, True, gray, width=8, anchor="nw")
+        for i, c in enumerate(found[:9]):
+            y = 135 + i * 34
+            for (title, x, width), words in zip(columns, (c.get_name(), c.get_email(), c.get_phone(), c.get_address())):
+                draw_text(body, x + 6, y + 2, words, 13)
+            makeButton(body, 850, y - 2, "View", lambda customer=c: openCustomer(customer.get_customer_id()), 11, black, yellow, padx=10)
+    showPage(customersPage)
+
+
+
+customerPage = makePage("Customer", "employee")
+
+
+def openCustomer(customerId):
+    body = customerPage.body
+    clear(body)
+    body.config(bg=mushroom)                 # tan page without the red banner, like the order receipt
+    customerPage.banner.place_forget()
+    makeBackButton(body, lambda: openCustomers(), "#e0a070")
+    customer = customer_by_id(str(customerId))
+    if customer is None:
+        draw_text(body, 60, 15, "Customer not found.", 16, brown)
+        showPage(customerPage)
+        return
+    lines = ["Customer " + str(customer.get_customer_id()),
+             "Name: " + customer.get_name(),
+             "Phone: " + customer.get_phone(),
+             "Address: " + customer.get_address(),
+             "Card on file: " + (getattr(customer, "_card_number", "") or "none")]
+    draw_text(body, 60, 15, "\n".join(lines), 16, justify="left")
+    orders = order_db.for_customer(str(customer.get_customer_id()))
+    y = 15 + len(lines) * 24 + 24
+    draw_text(body, 60, y, "Orders:" if orders else "Orders: none yet", 16)
+    for i, o in enumerate(orders[:6]):
+        draw_text(body, 90, y + 36 + i * 38, o[0], 16)
+        draw_text(body, 220, y + 36 + i * 38, fmt_date(o[2]), 16)
+        draw_text(body, 340, y + 36 + i * 38, fmt_total(o[3]), 16)
+        makeButton(body, 450, y + 32 + i * 38, "View", lambda order=o: openOrder(order[0], False), 12, black, mushroom, padx=14)
+    showPage(customerPage)
+
+
+
+orderPage = makePage("Order", "employee")
+
+
+def openOrder(orderId, fromOrders):
+    body = orderPage.body
+    clear(body)
+    order = order_db.by_id(orderId)
+    if order is None:
+        makeBackButton(body, lambda: openOrders())
+        draw_text(body, 60, 60, "Order not found.", 16, brown)
+        showPage(orderPage)
+        return
+    if fromOrders:
+        makeBackButton(body, lambda: openOrders())
+    else:
+        makeBackButton(body, lambda: openCustomer(order[1]))
+    owner = customer_by_id(order[1])
+    address = order[6] if len(order) > 6 and order[6].strip() else ("" if owner is None else owner.get_address())
+    lines = ["Order " + order[0], "Address: " + address]
+    foundItems = False
+    for itemText in order[4].split(";"):
+        if not itemText.strip():
+            continue
+        parts = itemText.split("|")
+        lines.append("")
+        lines.append(parts[0].strip() + (" ------- " + fmt_total(parts[1].strip()) if len(parts) > 1 and parts[1].strip() else ""))
+        lines += ["      - " + p.strip() for p in parts[2:]]
+        foundItems = True
+    if not foundItems:
+        lines += ["", "(no items listed)"]
+    lines.append("")
+    tip = parse_price(order[7]) if len(order) > 7 else None
+    total = parse_price(order[3])
+    if tip is not None and total is not None:
+        lines += ["Combined Price: " + fmt_total(format(total - tip, "f")), "Tip: " + fmt_total(format(tip, "f"))]
+    lines.append("Total: " + fmt_total(order[3]))
+    if len(order) > 8 and order[8].strip():
+        lines += ["", "Payment: " + order[8]]
+    draw_text(body, 60, 15, "\n".join(lines), 16, justify="left")
+    showPage(orderPage)
+
+
+seed_orders()
+showPage(homePage)
+root.mainloop()
