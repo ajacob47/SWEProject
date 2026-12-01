@@ -1,0 +1,183 @@
+dish.py
+
+import re
+from decimal import Decimal, ROUND_HALF_UP
+
+_CENT = Decimal("0.01")
+
+
+def _money(value):
+    return float(Decimal(value).quantize(_CENT, rounding=ROUND_HALF_UP))
+
+
+def _valid_price(price):
+    if price is None or not price.is_finite() or price <= 0 or price >= 1000:
+        return None
+    rounded = price.quantize(_CENT, rounding=ROUND_HALF_UP)
+    return rounded if rounded >= _CENT else None
+
+
+def _build(group, label, price):
+    return group + "|" + label + ("" if price is None else "|" + format(price, "f"))
+
+
+class Dish:
+    SIZE = "Size"
+    SAUCE = "Sauce"
+    CRUST = "Crust"
+    TOPPING = "Topping"
+
+    def __init__(self, dish_id=0, name="", price=0.0, customizations=None):
+        self._id = dish_id                                        # Unique identifier for dish.
+        self._name = name                                         # Name of dish.
+        self._price = price                                       # Base price of dish (the cheapest size).
+        self._customizations = list(customizations or [])         # List of custom options.
+
+
+    def get_id(self):
+        return self._id
+
+    def get_name(self):
+        return self._name
+
+    def get_price(self):
+        return self._price
+
+    def get_customizations(self):
+        return list(self._customizations)
+
+    def set_id(self, dish_id):
+        self._id = dish_id
+
+    def set_name(self, name):
+        self._name = name
+
+    def set_price(self, price):
+        self._price = price
+
+
+
+    def weekly_special(self, percent_off):
+        pct = max(0, min(100, percent_off))
+        factor = (100 - pct) / 100.0
+        special = Dish(self._id, self._name + " (Weekly Special)", _money(self._price * factor), [])
+        for group, label, price in self._parse():
+            new_price = None
+            if price:
+                new_price = (Decimal(price) * Decimal(str(factor))).quantize(_CENT, rounding=ROUND_HALF_UP)
+            special._customizations.append(_build(group, label, new_price))
+        return special
+
+
+    def get_options(self, group):
+        return [(label, price) for g, label, price in self._parse() if g == group]
+
+    def add_option(self, group, label, price):
+
+        label = Dish.clean_text(label, 40)
+        if not label:
+            return "Please type a name."
+        if self._find(group, label) >= 0:
+            return '"%s" is already in %s.' % (label, group)
+        rounded = None
+        if group == Dish.SIZE:
+            if price is None:
+                return "Please enter a price."
+            rounded = _valid_price(price)
+            if rounded is None:
+                return "Please enter a price between 0.01 and 999.99."
+        self._customizations.append(_build(group, label, rounded))
+        self._refresh_base_price()
+        return None
+
+    def rename_option(self, group, old_label, new_label):
+        new_label = Dish.clean_text(new_label, 40)
+        i = self._find(group, old_label)
+        if i < 0:
+            return "That option no longer exists."
+        if not new_label:
+            return "Please type a name."
+        dup = self._find(group, new_label)
+        if dup >= 0 and dup != i:
+            return '"%s" is already in %s.' % (new_label, group)
+        price = self._parse()[i][2]
+        self._customizations[i] = _build(group, new_label, Decimal(price) if price else None)
+        return None
+
+    def remove_option(self, group, label):
+        i = self._find(group, label)
+        if i < 0:
+            return "That option no longer exists."
+        del self._customizations[i]
+        self._refresh_base_price()
+        return None
+
+    def set_option_price(self, group, label, new_price):
+        i = self._find(group, label)
+        if i < 0:
+            return "That option no longer exists."
+        if not self._parse()[i][2]:
+            return "That option does not have a price."
+        rounded = _valid_price(new_price)
+        if rounded is None:
+            return "Please enter a price between 0.01 and 999.99."
+        self._customizations[i] = _build(group, label, rounded)
+        self._refresh_base_price()
+        return None
+
+    def _refresh_base_price(self):
+        sizes = [Decimal(price) for _label, price in self.get_options(Dish.SIZE)]
+        if sizes:
+            self._price = float(min(sizes))
+
+    @staticmethod
+    def standard_pizza_options():
+        options = ["Size|Small|15.99", "Size|Medium|16.50", "Size|Large|16.99", "Size|Extra Large|17.99",
+                   "Sauce|Marinara", "Sauce|Alfredo", "Crust|Regular", "Crust|Thin", "Crust|Pan"]
+        for topping in ["Cheese", "Pineapple", "Olives", "Pepperoni", "Italian Sausage", "Beef",
+                        "Onion", "Jalapeno", "Mushroom", "Premium Chicken", "Bacon"]:
+            options.append("Topping|" + topping)
+        return options
+
+    # ---- Saving to / loading from menu.db ----
+
+    def to_record(self):
+        return "%s\t%s\t%.2f\t%s" % (self._id, Dish.clean_text(self._name, 60), self._price,
+                                      ";".join(self._customizations))
+
+    @staticmethod
+    def from_record(fields):
+        if len(fields) < 3:
+            return None
+        try:
+            options = [s for s in fields[3].split(";") if s.strip()] if len(fields) > 3 else []
+            return Dish(int(fields[0]), fields[1], float(fields[2]), options)
+        except ValueError:
+            return None
+
+    @staticmethod
+    def clean_text(text, max_length):
+        if text is None:
+            return ""
+        text = re.sub(r"\s+", " ", re.sub(r"[|;\t\r\n]", " ", text)).strip()
+        return text[:max_length].strip() if len(text) > max_length else text
+
+    # ---- Internal helpers ----
+
+    def _parse(self):
+        out = []
+        for c in self._customizations:
+            p = c.split("|")
+            if len(p) >= 2:
+                out.append((p[0], p[1], p[2] if len(p) > 2 else ""))
+        return out
+
+    def _find(self, group, label):
+        wanted = (label or "").strip().lower()
+        for i, (g, lab, _price) in enumerate(self._parse()):
+            if g == group and lab.lower() == wanted:
+                return i
+        return -1
+
+    def __repr__(self):
+        return "Dish(id=%s, name=%s, price=%.2f)" % (self._id, self._name, self._price)
